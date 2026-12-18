@@ -14,3 +14,6 @@ build/
 
 # o modelo de variáveis é versionado
 !.env.example
+
+# saída do lote (Parquet)
+data/

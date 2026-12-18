@@ -47,6 +47,30 @@ Decisões de design que a IA propôs e o autor ainda precisa aprovar: gravar a p
 decisão sem transação (uma proposta órfã é tolerada), tratar falha da carteira como aviso, usar o
 desempate por `decision_id` e recalcular o hash na reavaliação (divergência vira `500`).
 
+## Etapa 3: lote PySpark e relatório
+
+Feito pelo Claude Code (Sonnet 5.5) com o Spec Kit, em `specs/003-batch-inadimplencia-esperada/`
+(especificação, plano, pesquisa, modelo de dados, contratos do CLI e do manifesto, quickstart e 47
+tarefas); em `src/`, o pacote `creditlens/batch/` e o gerador `synthetic/portfolio.py`; em `sql/` e
+`scripts/`, as consultas e o script de `EXPLAIN`; os testes unitários e de integração do lote.
+
+Como foi verificado:
+
+- Testes escritos antes do código e vistos falhar, história por história.
+- Paridade: 10 mil clientes passam pelo lote e pela API e dão exatamente o mesmo score, faixa, PD e
+  hash. O relatório é conferido contra um cálculo independente em `Decimal`.
+- Falha injetada (`BATCH_FAIL_AT=publish`) deixa o resultado anterior intacto e sem lixo; a trava
+  recusa a segunda execução da mesma chave.
+- Documentação atual de PySpark, JDBC e pyarrow consultada via Context7. Isso mostrou que
+  `mapInArrow` exige pandas (e que o pandas 3 ainda não é suportado), o que mudou as dependências.
+- Medições reais com 100 mil clientes sintéticos: lote em cerca de 56 s; consulta analítica de
+  531 ms para 1,8 ms com índice e `LATERAL` (`docs/tuning-sql.md`).
+
+Decisões de design que a IA propôs e o autor ainda precisa aprovar: usar a dívida total como
+exposição e perda de 100% (LGD), trocar o diretório por `os.replace` em vez de transação,
+considerar divergência só entre linhas da mesma versão do modelo, e medir o ganho do índice só na
+consulta por faixa.
+
 ## Revisão do autor
 
 Preencha conforme revisar. Nada abaixo foi marcado pela IA.

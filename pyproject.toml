@@ -12,7 +12,13 @@ dependencies = [
 ]
 
 [dependency-groups]
+batch = [
+    "pandas>=2.2,<3",
+    "pyarrow",
+    "pyspark>=4.3,<4.4",
+]
 dev = [
+    {include-group = "batch"},
     "httpx2",
     "jsonschema>=4.23",
     "mypy>=2.5,<3",
@@ -39,6 +45,11 @@ select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]
 strict = true
 plugins = ["pydantic.mypy"]
 files = ["src", "tests", "scripts"]
+
+[[tool.mypy.overrides]]
+# pyarrow não publica tipos para o mypy
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-CreditLens Lab: a small, fictional credit-scoring platform built for study and portfolio posts. All data is synthetic and the scoring rules are arbitrary; results must never be presented as real credit decisions. Stages 1 (scoring API, `specs/001-api-scoring-credito`) and 2 (MongoDB audit + Postgres portfolio, `specs/002-persistencia-auditoria`) exist. Planned later stages: a PySpark batch job, CI + Terraform + OpenTelemetry, and an architecture README. Language convention: code and API field names in English; user-facing messages, docs and specs in Portuguese.
+CreditLens Lab: a small, fictional credit-scoring platform built for study and portfolio posts. All data is synthetic and the scoring rules are arbitrary; results must never be presented as real credit decisions. Stages 1 (scoring API, `specs/001-api-scoring-credito`), 2 (MongoDB audit + Postgres portfolio, `specs/002-persistencia-auditoria`) and 3 (PySpark batch + expected-default report + SQL tuning, `specs/003-batch-inadimplencia-esperada`) exist. Planned later stages: CI + Terraform + OpenTelemetry, and an architecture README. Language convention: code and API field names in English; user-facing messages, docs and specs in Portuguese.
 
 ## Commands
 
@@ -17,6 +17,9 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy                               # strict; covers src, tests, scripts
 docker compose up --build -d              # API :8000 (Swagger at /docs) + MongoDB + Postgres; stop with `docker compose down`
 docker compose exec api python -m creditlens.rebuild   # rebuild the Postgres portfolio from the Mongo history
+uv run python -m creditlens.synthetic.portfolio --customers 100000 --seed 42 --reset   # load synthetic portfolio (needs POSTGRES_DSN)
+uv run python -m creditlens.batch --reference-date 2026-12-18   # PySpark batch; needs a JDK; reference date cannot be in the future
+uv run python scripts/explain_portfolio.py [--create-index|--drop-index]   # EXPLAIN before/after for the analytics query
 uv run python scripts/load_test.py        # needs the compose stack running; passes if p95 < 1 s on POST and both GETs
 ```
 
@@ -27,7 +30,8 @@ Run ruff, mypy and pytest together before calling work done; the constitution re
 - `src/creditlens/scoring/` is a pure, stdlib-only package (no FastAPI/Pydantic imports). It is the **single** score implementation: the API uses it now and the future PySpark batch must reuse it (constitution principle III). Entry point is `evaluate()`; `model.py` computes penalties and caps, `pd.py` converts score to PD, `factors.py` picks the top-3 reducing factors, `hashing.py` builds the input hash.
 - `src/creditlens/api/` is the FastAPI layer: `schemas.py` (Pydantic v2 models), `errors.py` (422 handler producing `{"errors": [{"field", "reason"}]}` in Portuguese), `examples.py` (named Swagger examples), `app.py` (`POST /v1/evaluations`, `GET /health`).
 - `src/creditlens/service.py` is the application service (`EvaluationService`: `evaluate_new`, `reevaluate`, `get_decision`, `get_history`, `get_position`) and owns `NotFoundError`/`IntegrityError`. `src/creditlens/storage/` has `AuditStore` (MongoDB, pymongo) and `PortfolioStore` (Postgres, psycopg_pool); `config.py` reads `MONGO_URL/MONGO_DB/POSTGRES_DSN`; `records.py` holds the dataclasses shared by both stores; `rebuild.py` is the `python -m` entry point. `create_app(settings)` opens both stores in the lifespan, so tests use `with TestClient(create_app(settings))`.
-- `src/creditlens/synthetic/` generates seeded synthetic proposals, used by property tests and the load test.
+- `src/creditlens/synthetic/` generates seeded synthetic proposals (property tests, load test) and `portfolio.py`, which bulk-loads a synthetic `portfolio` table for the batch (optional invalid rows and old model version).
+- `src/creditlens/batch/` is the PySpark job (`python -m creditlens.batch`): `job.py` (JDBC read, `mapInArrow` calling `scoring.evaluate()`, publish), `report.py` (pure report math and rendering), `publish.py` (staging, swap, lock, recovery, runs registry), `identity.py`, `validate.py`, `config.py`, `cli.py`. SQL for the analytics/tuning lives in `sql/analytics/`.
 
 Things that need several files to understand:
 
@@ -40,6 +44,14 @@ Things that need several files to understand:
 - `Proposal.customer_id` (required, `[A-Za-z0-9_-]{1,64}`) is declared right after `requester` and is excluded from the input hash, like `requester`.
 - `tests/conftest.py` starts MongoDB/Postgres containers once per session and gives each test a fresh Mongo database and an empty `portfolio` table. Import testcontainers from `testcontainers.community.*` (the old paths are deprecated).
 - `tests/contract/test_traceability.py` validates responses against `specs/002-persistencia-auditoria/contracts/openapi.yaml` (v2.0.0); moving that file breaks the test.
+
+Batch rules (stage 3):
+
+- **The batch only reads Postgres** and never reimplements the score: rows go through `creditlens.scoring.evaluate()` inside `mapInArrow` (exact `Decimal` via Arrow decimal128). `mapInArrow` needs pandas, pinned `<3` for PySpark 4.3. The `batch` dependency group is part of `dev`; `uv sync --no-dev` drops it, so the API image stays small.
+- **Publish = staging dir + swap**: write everything under `.staging/`, `manifest.json` last, then move the old key dir to `.trash/` and `os.replace` the new one. A key dir without `manifest.json` is not valid. `recover_key` cleans leftovers at the start of the next run, under a per-key `flock` (busy -> exit 2).
+- `execution_id` is deterministic: `<date>_<model_version>_<12 hex of the snapshot fingerprint>`; the fingerprint hashes sorted `customer_id:decision_id` lines. Results and report carry no timestamps (only `manifest.json` and `runs/` do), so reruns on the same snapshot are byte-identical in `results/` and `report.json`.
+- `BATCH_FAIL_AT=publish` is a test-only failure hook (used by tests and quickstart); never set it in real runs.
+- mypy: `pyarrow` has no types, so there is one `ignore_missing_imports` override in `pyproject.toml`, justified by a comment there.
 
 ## Spec Kit workflow
 

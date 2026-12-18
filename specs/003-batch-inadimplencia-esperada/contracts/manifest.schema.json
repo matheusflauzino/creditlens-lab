@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Registro da execução do lote e relatório",
+  "$defs": {
+    "Band": {"enum": ["A", "B", "C", "D", "E"]},
+    "Money": {"type": "string", "pattern": "^[0-9]{1,17}\\.[0-9]{2}$"},
+    "Pd": {"type": "string", "pattern": "^[01]\\.[0-9]{4}$"},
+    "Expected": {"type": "string", "pattern": "^[0-9]{1,19}\\.[0-9]{6}$"},
+    "Counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows_read", "rows_written", "rows_rejected", "divergences"],
+      "properties": {
+        "rows_read": {"type": "integer", "minimum": 0},
+        "rows_written": {"type": "integer", "minimum": 0},
+        "rows_rejected": {"type": "integer", "minimum": 0},
+        "divergences": {"type": "integer", "minimum": 0}
+      }
+    },
+    "BandLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["customers", "exposure", "avg_pd_12m", "expected_default"],
+      "properties": {
+        "band": {"$ref": "#/$defs/Band"},
+        "customers": {"type": "integer", "minimum": 0},
+        "exposure": {"$ref": "#/$defs/Money"},
+        "avg_pd_12m": {"$ref": "#/$defs/Pd"},
+        "expected_default": {"$ref": "#/$defs/Expected"}
+      }
+    },
+    "Report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution_id", "reference_date", "model_version", "snapshot_fingerprint",
+                   "counts", "bands", "total", "migration", "disclaimer"],
+      "properties": {
+        "execution_id": {"type": "string"},
+        "reference_date": {"type": "string", "format": "date"},
+        "model_version": {"type": "string"},
+        "snapshot_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "counts": {"$ref": "#/$defs/Counts"},
+        "bands": {"type": "array", "minItems": 5, "maxItems": 5, "items": {"$ref": "#/$defs/BandLine"}},
+        "total": {"$ref": "#/$defs/BandLine"},
+        "migration": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from_band", "to_band", "customers"],
+            "properties": {
+              "from_band": {"$ref": "#/$defs/Band"},
+              "to_band": {"$ref": "#/$defs/Band"},
+              "customers": {"type": "integer", "minimum": 1}
+            }
+          }
+        },
+        "disclaimer": {"type": "string"}
+      }
+    },
+    "Manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["execution_id", "reference_date", "model_version", "snapshot_fingerprint", "status",
+                   "started_at", "finished_at", "rows_read", "rows_written", "rows_rejected",
+                   "divergences", "rejections_by_reason", "error"],
+      "properties": {
+        "execution_id": {"type": "string"},
+        "reference_date": {"type": "string", "format": "date"},
+        "model_version": {"type": "string"},
+        "snapshot_fingerprint": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "status": {"enum": ["success", "failure"]},
+        "started_at": {"type": "string", "format": "date-time"},
+        "finished_at": {"type": "string", "format": "date-time"},
+        "rows_read": {"type": "integer", "minimum": 0},
+        "rows_written": {"type": "integer", "minimum": 0},
+        "rows_rejected": {"type": "integer", "minimum": 0},
+        "divergences": {"type": "integer", "minimum": 0},
+        "rejections_by_reason": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+        "error": {"type": ["string", "null"]}
+      }
+    }
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/Manifest"},
+    {"$ref": "#/$defs/Report"}
+  ]
+}

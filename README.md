@@ -79,6 +79,41 @@ Os mesmos dados com a mesma versão do modelo dão sempre o mesmo score, faixa, 
 Inadimplência em aberto resulta sempre em faixa E. Propostas inválidas recebem `422` com a lista de
 campos e motivos.
 
+## Lote PySpark e relatório de inadimplência esperada
+
+O lote lê a carteira do Postgres, recalcula score, faixa e PD de cada cliente com o **mesmo**
+`evaluate()` da API e publica Parquet e um relatório por data de referência. Inadimplência esperada
+de um cliente = PD de 12 meses × dívida total (perda de 100% sobre a exposição). Tudo é sintético e
+ilustrativo.
+
+Requisitos: **JDK 17 ou mais novo** (testado com o 25) e `uv sync` (o grupo `batch` traz PySpark,
+pandas e pyarrow). A primeira execução baixa o driver JDBC do Postgres do Maven Central.
+
+```sh
+cp .env.example .env                                   # POSTGRES_DSN e BATCH_OUTPUT_DIR
+docker compose up -d postgres                          # ou o Compose inteiro
+uv run python -m creditlens.synthetic.portfolio --customers 100000 --seed 42 --reset
+uv run python -m creditlens.batch --reference-date 2026-12-18
+```
+
+Saída em `$BATCH_OUTPUT_DIR/reference_date=<data>/model_version=<versão>/`: `results/`,
+`rejections/` e `divergences/` (Parquet), `report.json`, `report.md` e `manifest.json` (escrito por
+último: sem ele o resultado não vale). `runs/` guarda uma linha por tentativa, inclusive as que
+falharam.
+
+- **Idempotente:** a mesma fotografia da carteira dá o mesmo `execution_id` e arquivos idênticos;
+  reexecutar substitui o resultado da chave inteira, sem duplicar.
+- **Reprocessável:** cada data e versão tem a sua pasta; reprocessar uma não toca nas outras.
+- **Seguro contra falha:** escreve num diretório de preparo e troca de uma vez; se falhar, o
+  resultado anterior segue intacto. Uma trava por chave recusa duas execuções simultâneas (código 2).
+- **Dados ruins:** linhas inválidas vão para `rejections/` com o motivo; linhas gravadas com a mesma
+  versão do modelo e valor diferente do recalculado vão para `divergences/`.
+- Códigos de saída: 0 sucesso, 1 falha de execução, 2 uso incorreto ou trava ocupada.
+
+Em 100 mil clientes o lote leva cerca de 1 minuto. O ajuste da consulta analítica, de 531 ms para
+1,8 ms, está em [docs/tuning-sql.md](docs/tuning-sql.md); para reproduzir:
+`uv run python scripts/explain_portfolio.py --create-index`.
+
 ## Desenvolvimento
 
 ```sh
@@ -89,6 +124,6 @@ uv run mypy
 uv run python scripts/load_test.py   # com o Compose no ar; meta: p95 abaixo de 1 s
 ```
 
-O cálculo vive em `src/creditlens/scoring` (sem dependência de web), para o batch reusar. A
+O cálculo vive em `src/creditlens/scoring` (sem dependência de web), e é o mesmo que o lote usa. A
 constituição do projeto está em `.specify/memory/constitution.md`. O uso de IA no desenvolvimento
 está em [docs/uso-de-ia.md](docs/uso-de-ia.md).
