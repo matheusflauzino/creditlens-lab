@@ -7,6 +7,7 @@ from typing import Any
 
 _BASE: dict[str, Any] = {
     "requester": "analista.demo",
+    "customer_id": "cli-0001",
     "monthly_income": "4800.00",
     "total_debt": "22000.00",
     "monthly_debt_payment": "1100.00",

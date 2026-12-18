@@ -1,0 +1,303 @@
+openapi: 3.1.0
+info:
+  title: CreditLens Scoring API
+  version: 2.0.0
+  description: |
+    Etapa 2. Substitui o contrato da etapa 1: a proposta ganha `customer_id`, a avaliação passa a
+    gravar e responde 201, e entram consultas, reavaliação e carteira.
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: Serviço no ar
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {const: ok}
+  /v1/evaluations:
+    post:
+      summary: Avalia e registra uma proposta nova
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Proposal"}
+      responses:
+        "201":
+          description: Proposta e decisão registradas
+          headers:
+            Location:
+              description: URL da decisão criada
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Decision"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /v1/proposals/{proposal_id}/evaluations:
+    post:
+      summary: Reavalia uma proposta já registrada, criando uma nova decisão
+      parameters:
+        - {$ref: "#/components/parameters/ProposalId"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Reevaluation"}
+      responses:
+        "201":
+          description: Nova decisão registrada
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Decision"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /v1/proposals/{proposal_id}/decisions:
+    get:
+      summary: Histórico de decisões de uma proposta, da mais antiga para a mais recente
+      parameters:
+        - {$ref: "#/components/parameters/ProposalId"}
+      responses:
+        "200":
+          description: Histórico
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProposalHistory"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /v1/decisions/{decision_id}:
+    get:
+      summary: Consulta uma decisão e a proposta que a originou
+      parameters:
+        - name: decision_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Decisão
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DecisionDetail"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+  /v1/customers/{customer_id}/portfolio:
+    get:
+      summary: Posição atual do cliente na carteira
+      parameters:
+        - name: customer_id
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/CustomerId"}
+      responses:
+        "200":
+          description: Posição
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PortfolioPosition"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "503": {$ref: "#/components/responses/Unavailable"}
+components:
+  parameters:
+    ProposalId:
+      name: proposal_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Invalid:
+      description: Dados inválidos
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Errors"}
+    NotFound:
+      description: Não encontrado
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Errors"}
+    Unavailable:
+      description: Armazenamento indisponível; nenhuma decisão foi devolvida
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Errors"}
+  schemas:
+    Money:
+      type: string
+      pattern: '^[0-9]{1,12}(\.[0-9]{1,2})?$'
+    CustomerId:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,64}$'
+    Proposal:
+      type: object
+      additionalProperties: false
+      required:
+        - requester
+        - customer_id
+        - monthly_income
+        - total_debt
+        - monthly_debt_payment
+        - credit_history_months
+        - late_payments_24m
+        - worst_delay_days_24m
+        - past_defaults
+        - has_open_default
+      properties:
+        requester: {type: string, minLength: 1, maxLength: 100}
+        customer_id: {$ref: "#/components/schemas/CustomerId"}
+        monthly_income: {$ref: "#/components/schemas/Money"}
+        total_debt: {$ref: "#/components/schemas/Money"}
+        monthly_debt_payment: {$ref: "#/components/schemas/Money"}
+        credit_history_months: {type: integer, minimum: 0, maximum: 960}
+        late_payments_24m: {type: integer, minimum: 0, maximum: 999}
+        worst_delay_days_24m: {type: integer, minimum: 0, maximum: 730}
+        past_defaults: {type: integer, minimum: 0, maximum: 999}
+        has_open_default: {type: boolean}
+    Reevaluation:
+      type: object
+      additionalProperties: false
+      required: [requester]
+      properties:
+        requester: {type: string, minLength: 1, maxLength: 100}
+    Factor:
+      type: object
+      required: [code, description]
+      properties:
+        code: {type: string}
+        description: {type: string}
+    Decision:
+      type: object
+      required:
+        - decision_id
+        - proposal_id
+        - customer_id
+        - requester
+        - evaluated_at
+        - model_version
+        - input_hash
+        - score
+        - band
+        - pd_12m
+        - factors
+        - disclaimer
+      properties:
+        decision_id: {type: string, format: uuid}
+        proposal_id: {type: string, format: uuid}
+        customer_id: {$ref: "#/components/schemas/CustomerId"}
+        requester: {type: string}
+        evaluated_at: {type: string, format: date-time}
+        model_version: {type: string}
+        input_hash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        score: {type: integer, minimum: 0, maximum: 1000}
+        band: {enum: [A, B, C, D, E]}
+        pd_12m: {type: string}
+        factors:
+          type: array
+          maxItems: 3
+          items: {$ref: "#/components/schemas/Factor"}
+        disclaimer: {type: string}
+    ProposalData:
+      type: object
+      required:
+        - proposal_id
+        - customer_id
+        - requester
+        - received_at
+        - input_hash
+        - monthly_income
+        - total_debt
+        - monthly_debt_payment
+        - credit_history_months
+        - late_payments_24m
+        - worst_delay_days_24m
+        - past_defaults
+        - has_open_default
+      properties:
+        proposal_id: {type: string, format: uuid}
+        customer_id: {$ref: "#/components/schemas/CustomerId"}
+        requester: {type: string}
+        received_at: {type: string, format: date-time}
+        input_hash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        monthly_income: {$ref: "#/components/schemas/Money"}
+        total_debt: {$ref: "#/components/schemas/Money"}
+        monthly_debt_payment: {$ref: "#/components/schemas/Money"}
+        credit_history_months: {type: integer}
+        late_payments_24m: {type: integer}
+        worst_delay_days_24m: {type: integer}
+        past_defaults: {type: integer}
+        has_open_default: {type: boolean}
+    DecisionDetail:
+      type: object
+      required: [decision, proposal]
+      properties:
+        decision: {$ref: "#/components/schemas/Decision"}
+        proposal: {$ref: "#/components/schemas/ProposalData"}
+    ProposalHistory:
+      type: object
+      required: [proposal_id, customer_id, decisions]
+      properties:
+        proposal_id: {type: string, format: uuid}
+        customer_id: {$ref: "#/components/schemas/CustomerId"}
+        decisions:
+          type: array
+          items: {$ref: "#/components/schemas/Decision"}
+    PortfolioPosition:
+      type: object
+      required:
+        - customer_id
+        - proposal_id
+        - decision_id
+        - decided_at
+        - model_version
+        - score
+        - band
+        - pd_12m
+        - input_hash
+        - monthly_income
+        - total_debt
+        - monthly_debt_payment
+        - credit_history_months
+        - late_payments_24m
+        - worst_delay_days_24m
+        - past_defaults
+        - has_open_default
+      properties:
+        customer_id: {$ref: "#/components/schemas/CustomerId"}
+        proposal_id: {type: string, format: uuid}
+        decision_id: {type: string, format: uuid}
+        decided_at: {type: string, format: date-time}
+        model_version: {type: string}
+        score: {type: integer, minimum: 0, maximum: 1000}
+        band: {enum: [A, B, C, D, E]}
+        pd_12m: {type: string}
+        input_hash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        monthly_income: {$ref: "#/components/schemas/Money"}
+        total_debt: {$ref: "#/components/schemas/Money"}
+        monthly_debt_payment: {$ref: "#/components/schemas/Money"}
+        credit_history_months: {type: integer}
+        late_payments_24m: {type: integer}
+        worst_delay_days_24m: {type: integer}
+        past_defaults: {type: integer}
+        has_open_default: {type: boolean}
+    Errors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, reason]
+            properties:
+              field: {type: string}
+              reason: {type: string}

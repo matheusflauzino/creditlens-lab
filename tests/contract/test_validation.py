@@ -2,6 +2,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from pymongo.database import Database
 
 Post = Callable[[dict[str, Any]], Any]
 
@@ -124,10 +125,45 @@ def test_body_must_be_an_object(client: Any) -> None:
 def test_payment_above_income_is_accepted_as_high_risk(post: Post, payload: dict[str, Any]) -> None:
     payload.update(monthly_income="1000.00", monthly_debt_payment="1500.00")
     response = post(payload)
-    assert response.status_code == 200
+    assert response.status_code == 201
     assert response.json()["band"] in {"D", "E"}
 
 
 def test_new_customer_without_history_is_evaluated(post: Post, payload: dict[str, Any]) -> None:
     payload.update(credit_history_months=0, late_payments_24m=0, worst_delay_days_24m=0)
-    assert post(payload).status_code == 200
+    assert post(payload).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "x" * 65, "123.456.789-00", "a/b", "com espaço", "açaí", 123, None],
+)
+def test_invalid_customer_id_is_rejected(post: Post, payload: dict[str, Any], value: Any) -> None:
+    payload["customer_id"] = value
+    response = post(payload)
+    _assert_rejected(response)
+    assert "customer_id" in _fields(response)
+
+
+def test_missing_customer_id_is_named(post: Post, payload: dict[str, Any]) -> None:
+    del payload["customer_id"]
+    response = post(payload)
+    _assert_rejected(response)
+    assert _fields(response) == {"customer_id": "campo obrigatório"}
+
+
+@pytest.mark.parametrize("customer_id", ["a", "cli-0001", "CLI_0001", "x" * 64])
+def test_valid_customer_ids_are_accepted(
+    post: Post, payload: dict[str, Any], customer_id: str
+) -> None:
+    payload["customer_id"] = customer_id
+    assert post(payload).status_code == 201
+
+
+def test_rejected_proposals_record_nothing(
+    post: Post, payload: dict[str, Any], raw_db: Database[dict[str, Any]]
+) -> None:
+    payload["monthly_income"] = "0"
+    assert post(payload).status_code == 422
+    assert raw_db["proposals"].count_documents({}) == 0
+    assert raw_db["decisions"].count_documents({}) == 0

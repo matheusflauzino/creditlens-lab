@@ -37,10 +37,13 @@ def generate_proposals(count: int, seed: int) -> Iterator[ProposalData]:
         )
 
 
-def to_payload(data: ProposalData, requester: str = "synthetic") -> dict[str, object]:
+def to_payload(
+    data: ProposalData, requester: str = "synthetic", customer_id: str = "cli-synthetic"
+) -> dict[str, object]:
     """Converte uma proposta no corpo JSON da API (dinheiro como texto)."""
     return {
         "requester": requester,
+        "customer_id": customer_id,
         "monthly_income": f"{data.monthly_income:.2f}",
         "total_debt": f"{data.total_debt:.2f}",
         "monthly_debt_payment": f"{data.monthly_debt_payment:.2f}",

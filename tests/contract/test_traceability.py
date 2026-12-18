@@ -8,27 +8,29 @@ import jsonschema
 import yaml
 
 Post = Callable[[dict[str, Any]], Any]
-CONTRACT = Path(__file__).parents[2] / "specs/001-api-scoring-credito/contracts/openapi.yaml"
+CONTRACT = Path(__file__).parents[2] / "specs/002-persistencia-auditoria/contracts/openapi.yaml"
 
 
-def _validate(instance: Any, schema_name: str) -> None:
+def validate(instance: Any, schema_name: str) -> None:
     spec = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
     schema = {"$ref": f"#/components/schemas/{schema_name}", "components": spec["components"]}
     jsonschema.Draft202012Validator(schema).validate(instance)
 
 
 def test_decision_matches_the_contract(post: Post, payload: dict[str, Any]) -> None:
-    _validate(post(payload).json(), "Decision")
+    validate(post(payload).json(), "Decision")
 
 
 def test_validation_error_matches_the_contract(post: Post, payload: dict[str, Any]) -> None:
     payload["cpf"] = "x"
-    _validate(post(payload).json(), "Errors")
+    validate(post(payload).json(), "Errors")
 
 
 def test_traceability_fields(post: Post, payload: dict[str, Any]) -> None:
     body = post(payload).json()
     assert UUID(body["decision_id"]).version == 4
+    assert UUID(body["proposal_id"]).version == 4
+    assert body["customer_id"] == "cli-0001"
     assert body["requester"] == "demo"
     assert body["model_version"] == "scorecard-1.0.0"
     moment = datetime.fromisoformat(body["evaluated_at"])

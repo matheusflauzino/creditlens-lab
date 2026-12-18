@@ -4,17 +4,20 @@ Mini plataforma de scoring de crédito para estudo. **Tudo é fictício**: os da
 as regras de score são arbitrárias. O resultado é ilustrativo e **não serve para decisão real de
 crédito**.
 
-Esta primeira entrega é a API de avaliação (`specs/001-api-scoring-credito`). Persistência,
-batch com PySpark, CI, Terraform e observabilidade vêm nas próximas etapas.
+Entregas até agora: a API de avaliação (`specs/001-api-scoring-credito`) e a persistência com
+auditoria (`specs/002-persistencia-auditoria`): cada proposta e cada decisão ficam gravadas no
+MongoDB, sem alteração nem exclusão, e a carteira de clientes fica no Postgres. Batch com PySpark,
+CI, Terraform e observabilidade vêm nas próximas etapas.
 
 ## Como rodar
 
 Requisitos: Docker com Compose e [uv](https://docs.astral.sh/uv/).
 
 ```sh
-docker compose up --build -d     # API em http://localhost:8000
+cp .env.example .env             # troque as senhas; o .env nunca vai para o git
+docker compose up --build -d     # API (8000), MongoDB e Postgres (só em 127.0.0.1)
 curl -s localhost:8000/health    # {"status":"ok"}
-docker compose down
+docker compose down              # os dados ficam nos volumes; `down -v` apaga tudo
 ```
 
 Documentação interativa em `http://localhost:8000/docs`.
@@ -23,11 +26,15 @@ Documentação interativa em `http://localhost:8000/docs`.
 
 ```sh
 curl -s localhost:8000/v1/evaluations -H 'content-type: application/json' -d '{
-  "requester": "demo", "monthly_income": "3000.00", "total_debt": "40000.00",
+  "requester": "demo", "customer_id": "cli-0001", "monthly_income": "3000.00", "total_debt": "40000.00",
   "monthly_debt_payment": "1500.00", "credit_history_months": 24,
   "late_payments_24m": 2, "worst_delay_days_24m": 45,
   "past_defaults": 0, "has_open_default": false }'
 ```
+
+A resposta é `201 Created`, com o cabeçalho `Location` apontando para a decisão gravada.
+`customer_id` (1 a 64 letras, números, `-` ou `_`) identifica o cliente na carteira; use um
+identificador fictício, nunca um documento real.
 
 Dinheiro vai **como texto** (`"3000.00"`, até 2 casas). Número JSON é rejeitado, para o valor
 nunca passar por `float`. Os campos e as regras estão em
@@ -42,8 +49,31 @@ nunca passar por `float`. Os campos e as regras estão em
 | `band` | A (800+), B (650-799), C (500-649), D (350-499), E (abaixo de 350) |
 | `pd_12m` | probabilidade de inadimplência em 12 meses, de 0 a 1, como texto |
 | `factors` | até 3 motivos que mais reduziram o score |
-| `decision_id`, `requester`, `evaluated_at` | quem pediu, quando, e o identificador desta decisão |
-| `model_version`, `input_hash` | versão do modelo e SHA-256 dos dados (não depende do solicitante nem do horário) |
+| `decision_id`, `proposal_id`, `customer_id` | identificadores desta decisão, da proposta e do cliente |
+| `requester`, `evaluated_at` | quem pediu e quando (UTC, em milissegundos) |
+| `model_version`, `input_hash` | versão do modelo e SHA-256 dos dados (não depende do solicitante, do cliente nem do horário) |
+
+## Consultar o que foi gravado
+
+| Rota | O que devolve |
+|---|---|
+| `POST /v1/evaluations` | avalia uma proposta nova e grava proposta e decisão |
+| `GET /v1/decisions/{decision_id}` | a decisão e a proposta que a originou |
+| `GET /v1/proposals/{proposal_id}/decisions` | histórico de decisões da proposta, da mais antiga para a mais recente |
+| `POST /v1/proposals/{proposal_id}/evaluations` | reavalia a proposta guardada (nova decisão, as antigas ficam intactas) |
+| `GET /v1/customers/{customer_id}/portfolio` | posição atual do cliente na carteira |
+
+Não existe rota para alterar ou apagar registros. Se o MongoDB estiver fora, a API responde `503`
+e **não devolve decisão** (uma decisão que não foi gravada não existe). Se só o Postgres estiver
+fora, a decisão é gravada e devolvida, e a carteira fica desatualizada até ser refeita.
+
+A carteira pode ser refeita do zero só a partir do histórico (é idempotente):
+
+```sh
+docker compose exec api python -m creditlens.rebuild
+```
+
+Contrato completo em [openapi.yaml](specs/002-persistencia-auditoria/contracts/openapi.yaml).
 
 Os mesmos dados com a mesma versão do modelo dão sempre o mesmo score, faixa, PD e hash.
 Inadimplência em aberto resulta sempre em faixa E. Propostas inválidas recebem `422` com a lista de
@@ -53,10 +83,10 @@ campos e motivos.
 
 ```sh
 uv sync
-uv run pytest
+uv run pytest                        # precisa do Docker: sobe MongoDB e Postgres reais (testcontainers)
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
-uv run python scripts/load_test.py   # com a API no ar; meta: p95 abaixo de 1 s
+uv run python scripts/load_test.py   # com o Compose no ar; meta: p95 abaixo de 1 s
 ```
 
 O cálculo vive em `src/creditlens/scoring` (sem dependência de web), para o batch reusar. A

@@ -5,7 +5,9 @@ description = "Mini plataforma de scoring de crédito (fictícia, com dados sint
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.168,<0.169",
+    "psycopg[binary,pool]>=3.3,<4",
     "pydantic>=2.14,<3",
+    "pymongo>=4.20,<5",
     "uvicorn>=0.58,<0.59",
 ]
 
@@ -17,6 +19,7 @@ dev = [
     "pytest>=9.2,<10",
     "pyyaml>=6",
     "ruff>=0.17,<0.18",
+    "testcontainers[mongodb,postgres]>=4.15,<5",
     "types-jsonschema",
     "types-pyyaml",
 ]
@@ -44,3 +47,4 @@ warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: precisa de Docker (testcontainers sobe MongoDB e Postgres reais)"]

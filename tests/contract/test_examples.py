@@ -25,7 +25,7 @@ def test_every_example_is_covered() -> None:
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_example_result(client: TestClient, name: str) -> None:
     response = client.post("/v1/evaluations", json=PROPOSAL_EXAMPLES[name]["value"])
-    assert response.status_code == 200
+    assert response.status_code == 201
     body = response.json()
     assert (body["score"], body["band"]) == EXPECTED[name]
 

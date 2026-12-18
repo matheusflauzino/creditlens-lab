@@ -15,3 +15,5 @@ docs/
 *.log
 Dockerfile
 .dockerignore
+
+# o .env nunca vai para a imagem
