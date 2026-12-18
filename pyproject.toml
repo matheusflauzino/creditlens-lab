@@ -1,0 +1,46 @@
+[project]
+name = "creditlens"
+version = "1.0.0"
+description = "Mini plataforma de scoring de crédito (fictícia, com dados sintéticos)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.168,<0.169",
+    "pydantic>=2.14,<3",
+    "uvicorn>=0.58,<0.59",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2",
+    "jsonschema>=4.23",
+    "mypy>=2.5,<3",
+    "pytest>=9.2,<10",
+    "pyyaml>=6",
+    "ruff>=0.17,<0.18",
+    "types-jsonschema",
+    "types-pyyaml",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "tests", "scripts"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

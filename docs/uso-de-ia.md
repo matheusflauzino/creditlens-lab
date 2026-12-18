@@ -1,0 +1,33 @@
+# Uso de IA neste projeto
+
+Registro exigido pelo princípio VII da constituição.
+
+## O que foi feito com IA
+
+O Claude Code (modelo Claude Sonnet 5.5), guiado pelo Spec Kit v1.5.1, produziu:
+
+- a constituição, a especificação, o plano, o modelo de dados, o contrato e a lista de tarefas
+  em `.specify/` e `specs/001-api-scoring-credito/`;
+- todo o código de `src/`, os testes de `tests/`, o `scripts/load_test.py`, o `Dockerfile`, o
+  `compose.yaml` e o `README.md`.
+
+Decisões de domínio que a IA propôs e o autor ainda precisa aprovar: pesos e tetos do score,
+a curva da PD, as faixas e as validações cruzadas do histórico de atrasos.
+
+## O que a IA verificou durante a geração
+
+- Rodou testes, Ruff e mypy estrito (82 testes passando na entrega).
+- Consultou a documentação atual de Pydantic, FastAPI, Starlette, uv e Docker via Context7. Isso
+  mudou o plano em dois pontos: o modo estrito do Pydantic recusa dinheiro em texto (daí um
+  validador próprio) e o `TestClient` do Starlette passou a exigir `httpx2`.
+- Subiu o contêiner e executou o roteiro do `quickstart.md` e o teste de carga.
+
+## Revisão do autor
+
+Preencha conforme revisar. Nada abaixo foi marcado pela IA.
+
+- [ ] Li `src/creditlens/scoring/` (modelo, PD, hash, fatores) e concordo com as regras.
+- [ ] Li os schemas e o tratamento de erros em `src/creditlens/api/`.
+- [ ] Li os testes e entendo o que cada um garante.
+- [ ] Conferi o `Dockerfile` e o `compose.yaml`.
+- [ ] Alterei ou rejeitei estes pontos propostos pela IA: _(liste)_

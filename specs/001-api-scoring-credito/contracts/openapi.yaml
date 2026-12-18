@@ -1,0 +1,98 @@
+openapi: 3.1.0
+info:
+  title: CreditLens Scoring API
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: Serviço no ar
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {const: ok}
+  /v1/evaluations:
+    post:
+      summary: Avalia uma proposta sem gravá-la
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Proposal"}
+      responses:
+        "200":
+          description: Decisão
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Decision"}
+        "422":
+          description: Proposta inválida
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Errors"}
+components:
+  schemas:
+    Money:
+      type: string
+      pattern: '^\d{1,12}(\.\d{1,2})?$'
+    Proposal:
+      type: object
+      additionalProperties: false
+      required:
+        - requester
+        - monthly_income
+        - total_debt
+        - monthly_debt_payment
+        - credit_history_months
+        - late_payments_24m
+        - worst_delay_days_24m
+        - past_defaults
+        - has_open_default
+      properties:
+        requester: {type: string, minLength: 1, maxLength: 100}
+        monthly_income: {$ref: "#/components/schemas/Money"}
+        total_debt: {$ref: "#/components/schemas/Money"}
+        monthly_debt_payment: {$ref: "#/components/schemas/Money"}
+        credit_history_months: {type: integer, minimum: 0, maximum: 960}
+        late_payments_24m: {type: integer, minimum: 0, maximum: 999}
+        worst_delay_days_24m: {type: integer, minimum: 0, maximum: 730}
+        past_defaults: {type: integer, minimum: 0, maximum: 999}
+        has_open_default: {type: boolean}
+    Decision:
+      type: object
+      required: [decision_id, requester, evaluated_at, model_version, input_hash, score, band, pd_12m, factors, disclaimer]
+      properties:
+        decision_id: {type: string, format: uuid}
+        requester: {type: string}
+        evaluated_at: {type: string, format: date-time}
+        model_version: {type: string}
+        input_hash: {type: string, pattern: '^[0-9a-f]{64}$'}
+        score: {type: integer, minimum: 0, maximum: 1000}
+        band: {enum: [A, B, C, D, E]}
+        pd_12m: {type: string}
+        factors:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            required: [code, description]
+            properties:
+              code: {type: string}
+              description: {type: string}
+        disclaimer: {type: string}
+    Errors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, reason]
+            properties:
+              field: {type: string}
+              reason: {type: string}
